@@ -108,6 +108,8 @@ Pass options to `with-conn` as the third binding element. The option
 
 Use `(sq/open path opts)` and `(sq/close! db)` when you cannot use `with-conn`.
 
+### Pragmas
+
 Run `pragma` statements after opening to set per-connection options:
 
 ```clojure
