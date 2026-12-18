@@ -3,16 +3,14 @@
 Use SQLite from babashka through
 [babashka.ffi](https://github.com/babashka/babashka/blob/master/doc/ffi.md).
 
-This library and `babashka.ffi` are experimental. This library requires a
-babashka build that includes `babashka.ffi`.
+This library requires babashka 1.13.220 or newer, or JDK 25 or newer with
+`org.babashka/ffi` as a dependency. On the JVM, start with `--enable-native-access=ALL-UNNAMED`.
 
-macOS, Linux, and Windows include a SQLite shared library. This library uses
-that file, so SQLite does not need a separate installation. The SQLite version
-depends on the system.
+By default, this library loads the SQLite library that ships with macOS,
+Linux, and Windows, so SQLite does not need a separate installation.
 
-Set the `BABASHKA_SQLITE_NATIVE_LIB` environment variable or the
-`babashka.sqlite.native-lib` system property to the path of another SQLite
-library. The system property takes precedence:
+To load a specific SQLite version, set the `BABASHKA_SQLITE_NATIVE_LIB`
+environment variable or the `babashka.sqlite.native-lib` system property:
 
 ```bash
 BABASHKA_SQLITE_NATIVE_LIB=/opt/homebrew/opt/sqlite/lib/libsqlite3.dylib bb script.clj
@@ -47,10 +45,10 @@ Use `execute!` for statements that do not return rows. It returns
 `:last-insert-rowid` is the row ID from the most recent insert on the
 connection.
 
-If the statement has no parameters, pass SQL as a string. If it has parameters,
+For a statement without parameters, pass SQL as a string. If it has parameters,
 use the `[sql & params]` vector form.
 
-Each result value has the Clojure type for its SQLite storage class:
+SQLite storage classes are converted to Clojure values as follows:
 
 | SQLite storage class | Clojure value |
 | --- | --- |
@@ -60,8 +58,8 @@ Each result value has the Clojure type for its SQLite storage class:
 | `BLOB` | byte array |
 | `NULL` | `nil` |
 
-Parameters accept the same Clojure types. Boolean parameters use `1` for
-true and `0` for false.
+Parameters accept the same Clojure types, and booleans. `true` binds as `1`
+and `false` as `0`. A query returns them as these longs.
 
 A `TEXT` result or function argument ends at its first NUL character. Cast
 the value to `BLOB` to read all of its bytes:
@@ -102,10 +100,19 @@ Each connection has a five-second busy timeout. A concurrent writer waits
 for the lock during this period instead of immediately returning
 `SQLITE_BUSY`.
 
-Use `?` parameters instead of building a new SQL string for each value. A
-connection from `open` or `with-conn` reuses the prepared statement of each
-SQL string. It keeps up to 128 statements and finalizes the least recently
-used one to make room. The cache cannot be turned off.
+Instead of building the SQL string with `str`, pass values as `?` parameters:
+
+```clojure
+;; instead of
+(sq/query db (str "select * from events where what = '" what "'"))
+;; write
+(sq/query db ["select * from events where what = ?" what])
+```
+
+A connection from `open` or `with-conn` prepares each SQL string once and
+reuses the statement. It keeps up to 128 statements and finalizes the least
+recently used one to make room. A SQL string built with `str` for each value
+is prepared again on every call.
 
 Pass options to `with-conn` as the third binding element. The option
 `{:read-only true}` opens an existing database without write access:
@@ -114,8 +121,6 @@ Pass options to `with-conn` as the third binding element. The option
 (sq/with-conn [db "app.db" {:read-only true}]
   (sq/query db "select * from events"))
 ```
-
-Use `(sq/open path opts)` and `(sq/close! db)` when you cannot use `with-conn`.
 
 ### Pragmas
 
@@ -127,29 +132,13 @@ Run `pragma` statements after opening to set per-connection options:
   (sq/execute! db ["insert into events values (?, ?)" "2026-08-22" "ship"]))
 ```
 
-A pragma on a string path applies only to that call.
+A string path opens a new connection for each call. Set per-connection
+pragmas such as `foreign_keys` inside `with-conn`.
 
 ## Thread safety
 
-Use a connection from one thread at a time. SQLite serializes concurrent calls
-on a shared connection, so these calls do not crash. However, concurrent calls
-can return information about another thread's statement.
-
-`:rows-changed` and `:last-insert-rowid` can report values from another
-thread's statement. Statements from other threads can also join an open
-transaction on the connection.
-
-Use one of these safe patterns:
-
-- Open one connection for each thread.
-- Pass a string file path to `query` or `execute!`. Each call opens a private
-  connection.
-
-Concurrent writers coordinate through SQLite file locking and the five-second
-busy timeout.
-
-`interrupt!` is the one function for use from another thread. Never call
-`close!` while another thread uses the connection.
+Use a connection from one thread at a time. Open one connection for each
+thread, or pass a string file path to `query` or `execute!`.
 
 ## Transactions
 
