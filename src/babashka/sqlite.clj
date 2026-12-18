@@ -103,6 +103,8 @@
    101 "SQLITE_DONE"
    256 "SQLITE_OK_LOAD_PERMANENTLY"
    257 "SQLITE_ERROR_MISSING_COLLSEQ"
+   261 "SQLITE_BUSY_RECOVERY"
+   262 "SQLITE_LOCKED_SHAREDCACHE"
    264 "SQLITE_READONLY_RECOVERY"
    266 "SQLITE_IOERR_READ"
    267 "SQLITE_CORRUPT_VTAB"
@@ -114,6 +116,8 @@
    512 "SQLITE_OK_SYMLINK"
    513 "SQLITE_ERROR_RETRY"
    516 "SQLITE_ABORT_ROLLBACK"
+   517 "SQLITE_BUSY_SNAPSHOT"
+   518 "SQLITE_LOCKED_VTAB"
    520 "SQLITE_READONLY_CANTLOCK"
    522 "SQLITE_IOERR_SHORT_READ"
    523 "SQLITE_CORRUPT_SEQUENCE"
@@ -121,6 +125,7 @@
    531 "SQLITE_CONSTRAINT_COMMITHOOK"
    539 "SQLITE_NOTICE_RECOVER_ROLLBACK"
    769 "SQLITE_ERROR_SNAPSHOT"
+   773 "SQLITE_BUSY_TIMEOUT"
    776 "SQLITE_READONLY_ROLLBACK"
    778 "SQLITE_IOERR_WRITE"
    779 "SQLITE_CORRUPT_INDEX"
@@ -149,8 +154,11 @@
    2314 "SQLITE_IOERR_RDLOCK"
    2323 "SQLITE_CONSTRAINT_VTAB"
    2570 "SQLITE_IOERR_DELETE"
+   2579 "SQLITE_CONSTRAINT_ROWID"
    2826 "SQLITE_IOERR_BLOCKED"
+   2835 "SQLITE_CONSTRAINT_PINNED"
    3082 "SQLITE_IOERR_NOMEM"
+   3091 "SQLITE_CONSTRAINT_DATATYPE"
    3338 "SQLITE_IOERR_ACCESS"
    3594 "SQLITE_IOERR_CHECKRESERVEDLOCK"
    3850 "SQLITE_IOERR_LOCK"
@@ -179,7 +187,9 @@
 (defn- sqlite-error [db data]
   (let [code (c-extended-errcode db)]
     (ex-info (str "sqlite3: " (c-errmsg db))
-             (assoc data :code code :code-name (result-codes code)))))
+             (assoc data :code code
+                    :code-name (or (result-codes code)
+                                   (result-codes (bit-and code 0xff)))))))
 
 (defn- text-len
   "Returns the UTF-8 byte length of s if s contains a NUL character, or -1.

@@ -1,5 +1,6 @@
 (ns babashka.sqlite-test
-  (:require [babashka.sqlite :as sq]
+  (:require [babashka.fs :as fs]
+            [babashka.sqlite :as sq]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -113,16 +114,17 @@
 (deftest interrupt-test
   (sq/with-conn [db nil]
     (testing "interrupt! from another thread aborts a running query"
-      (let [fut (future
-                  (try (sq/query db "with recursive c(x) as
-                                     (select 1 union all select x+1 from c limit 100000000)
-                                     select count(*) n from c")
+      (let [sql "with recursive c(x) as
+                 (select 1 union all select x+1 from c limit 100000000)
+                 select count(*) n from c"
+            fut (future
+                  (try (sq/query db sql)
                        :finished
                        (catch Exception e (ex-data e))))]
         (Thread/sleep 100)
         (sq/interrupt! db)
-        (is (= {:code 9 :code-name "SQLITE_INTERRUPT"}
-               (select-keys (deref fut 10000 :timeout) [:code :code-name])))))))
+        (is (= {:sql sql :code 9 :code-name "SQLITE_INTERRUPT"}
+               (deref fut 10000 :timeout)))))))
 
 (deftest error-code-test
   (let [code (fn [f]
@@ -140,9 +142,13 @@
                (code #(sq/execute! db "insert into u values (1)"))))))
     (testing "opening a missing file read-only has code 14 SQLITE_CANTOPEN"
       (is (= {:code 14 :code-name "SQLITE_CANTOPEN"}
-             (code #(sq/open (str (System/getProperty "java.io.tmpdir")
-                                  "/babashka-sqlite-missing.db")
-                             {:read-only true})))))))
+             (code #(sq/open (str (fs/path (fs/create-temp-dir) "missing.db"))
+                             {:read-only true})))))
+    (sq/with-conn [db nil]
+      (testing "a STRICT type violation has extended code 3091 SQLITE_CONSTRAINT_DATATYPE"
+        (sq/execute! db "create table s (k integer) strict")
+        (is (= {:code 3091 :code-name "SQLITE_CONSTRAINT_DATATYPE"}
+               (code #(sq/execute! db ["insert into s values (?)" "x"]))))))))
 
 (deftest open-v2-test
   (testing "read-only refuses writes but reads"
