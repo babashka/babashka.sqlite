@@ -98,9 +98,25 @@ connection from `open` or `with-conn` reuses the prepared statement of each
 SQL string. It keeps up to 128 statements and finalizes the least recently
 used one to make room. The cache cannot be turned off.
 
+Pass options to `with-conn` as the third binding element. The option
+`{:read-only true}` opens an existing database without write access:
+
+```clojure
+(sq/with-conn [db "app.db" {:read-only true}]
+  (sq/query db "select * from events"))
+```
+
 Use `(sq/open path opts)` and `(sq/close! db)` when you cannot use `with-conn`.
-The option `{:read-only true}` opens an existing database without write
-access.
+
+Run `pragma` statements after opening to set per-connection options:
+
+```clojure
+(sq/with-conn [db "app.db"]
+  (sq/execute! db "pragma foreign_keys = on")
+  (sq/execute! db ["insert into events values (?, ?)" "2026-08-22" "ship"]))
+```
+
+A pragma on a string path applies only to that call.
 
 ## Thread safety
 

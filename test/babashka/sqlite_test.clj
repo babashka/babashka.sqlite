@@ -162,7 +162,12 @@
           (is (= [{:v 7}] (sq/query db "select * from k")))
           (is (thrown-with-msg? Exception #"sqlite3:"
                                 (sq/execute! db "insert into k values (8)")))
-          (finally (sq/close! db)))))))
+          (finally (sq/close! db))))
+      (testing "with-conn passes {:read-only true} to open"
+        (sq/with-conn [db path {:read-only true}]
+          (is (= [{:v 7}] (sq/query db "select * from k")))
+          (is (thrown-with-msg? Exception #"sqlite3:"
+                                (sq/execute! db "insert into k values (8)"))))))))
 
 (deftest path-test
   (testing "a string db opens and closes around the call"
