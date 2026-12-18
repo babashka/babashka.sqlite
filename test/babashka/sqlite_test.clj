@@ -23,6 +23,9 @@
     (testing "multibyte text round trip: byte length, not char count"
       (is (= [{:s "héllo wörld ✓"}]
              (sq/query db ["select ? s" "héllo wörld ✓"]))))
+    (testing "a string parameter with a NUL character binds all of its bytes"
+      (is (= [{:h "6100C3A9"}]
+             (sq/query db ["select hex(cast(? as blob)) h" "a\u0000\u00e9"]))))
     (testing "booleans bind as integers"
       (is (= [{:v 1}] (sq/query db ["select ? v" true]))))
     (testing "bad sql throws with the sqlite message"
@@ -41,6 +44,9 @@
     (testing "string in, string out, multibyte"
       (sq/create-function! db "shout" 1 #(str (str/upper-case %) "!"))
       (is (= [{:v "HÉLLO!"}] (sq/query db ["select shout(?) v" "héllo"]))))
+    (testing "a returned string with a NUL character keeps all of its bytes"
+      (sq/create-function! db "nul" 0 (constantly "a\u0000b"))
+      (is (= [{:h "610062"}] (sq/query db "select hex(cast(nul() as blob)) h"))))
     (testing "functions apply over rows and nil flows through"
       (sq/execute! db "create table t (s text)")
       (sq/execute! db ["insert into t values (?), (?), (?)" "a" "b" nil])
