@@ -21,12 +21,12 @@ jobs:
 
       - name: Install babashka dev build
         run: |
-          bash <(curl -s https://raw.githubusercontent.com/babashka/babashka/master/install) --dev-build --dir . --dynamic
+          bash <(curl -s https://raw.githubusercontent.com/babashka/babashka/master/install) --dev-build --dir bin --dynamic
 
       # sqlite ships with macOS, Linux (libsqlite3.so.0) and Windows
       # (winsqlite3.dll): nothing to install
 
       - name: Run tests
         run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then bb=./bb.exe; else bb=./bb; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then bb=bin/bb.exe; else bb=bin/bb; fi
           "$bb" test

@@ -6,6 +6,12 @@ Use SQLite from babashka through
 This library requires babashka 1.13.220 or newer, or JDK 25 or newer with
 `org.babashka/ffi` as a dependency. On the JVM, start with `--enable-native-access=ALL-UNNAMED`.
 
+Add the library to `bb.edn` or `deps.edn`:
+
+```clojure
+{:deps {org.babashka/sqlite {:mvn/version "0.1.0"}}}
+```
+
 By default, this library loads the SQLite library that ships with macOS,
 Linux, and Windows, so SQLite does not need a separate installation.
 
