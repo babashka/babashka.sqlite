@@ -15,7 +15,8 @@
   query returns a vector of row maps with keyword column names. Result values
   use longs, doubles, strings, byte arrays, and nil for the corresponding
   SQLite storage classes."
-  (:require [babashka.ffi :as ffi :refer [defcfn]]))
+  (:require [babashka.ffi :as ffi :refer [defcfn]]
+            [clojure.string :as str]))
 
 (ffi/load-library {:mac "libsqlite3.dylib"
                    :linux "libsqlite3.so.0"
@@ -66,6 +67,14 @@
 ;; It is the pseudo pointer (void*)-1, not a real address, so it is written
 ;; as a raw one
 (def ^:private sqlite-transient (ffi/segment -1))
+
+(defn- text-len
+  "Returns the UTF-8 byte length of s if s contains a NUL character, or -1.
+  sqlite reads text with length -1 up to its NUL terminator."
+  [^String s]
+  (if (str/index-of s \u0000)
+    (alength (.getBytes s java.nio.charset.StandardCharsets/UTF_8))
+    -1))
 
 (defcfn version
   "Returns the SQLite library version."
@@ -160,9 +169,7 @@
                (boolean? v) (c-bind-int64 stmt i (if v 1 0))
                (integer? v) (c-bind-int64 stmt i v)
                (float? v) (c-bind-double stmt i v)
-               ;; nbytes -1: read the UTF-8 C string up to its NUL. Text
-               ;; with embedded NUL characters is not supported.
-               (string? v) (c-bind-text stmt i v -1 sqlite-transient)
+               (string? v) (c-bind-text stmt i v (text-len v) sqlite-transient)
                (bytes? v) (with-open [arena (ffi/confined-arena)]
                             (let [n (alength ^bytes v)
                                   p (ffi/alloc arena (max n 1))]
@@ -223,7 +230,7 @@
     (boolean? v) (c-result-int64 ctx (if v 1 0))
     (integer? v) (c-result-int64 ctx v)
     (float? v) (c-result-double ctx v)
-    (string? v) (c-result-text ctx v -1 sqlite-transient)
+    (string? v) (c-result-text ctx v (text-len v) sqlite-transient)
     (bytes? v) (with-open [arena (ffi/confined-arena)]
                  (let [n (alength ^bytes v)
                        p (ffi/alloc arena (max n 1))]

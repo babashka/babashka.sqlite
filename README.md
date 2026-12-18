@@ -54,6 +54,13 @@ Each result value has the Clojure type for its SQLite storage class:
 Parameters accept the same Clojure types. Boolean parameters use `1` for
 true and `0` for false.
 
+A `TEXT` result or function argument ends at its first NUL character. Cast
+the value to `BLOB` to read all of its bytes:
+
+```clojure
+(sq/query db "select cast(s as blob) as s from t")
+```
+
 ### HoneySQL
 
 [HoneySQL](https://github.com/seancorfield/honeysql) builds SQL from Clojure
