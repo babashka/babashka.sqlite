@@ -163,6 +163,9 @@
           (is (thrown-with-msg? Exception #"sqlite3:"
                                 (sq/execute! db "insert into k values (8)")))
           (finally (sq/close! db))))
+      (testing "with-conn rejects a binding of 1 or 4 elements"
+        (is (thrown? Exception (macroexpand '(babashka.sqlite/with-conn [db]))))
+        (is (thrown? Exception (macroexpand '(babashka.sqlite/with-conn [a "a.db" b "b.db"])))))
       (testing "with-conn passes {:read-only true} to open"
         (sq/with-conn [db path {:read-only true}]
           (is (= [{:v 7}] (sq/query db "select * from k")))

@@ -268,7 +268,10 @@
 
       (with-conn [db \"app.db\" {:read-only true}]
         (query db \"select * from users\"))"
-  [[sym path opts] & body]
+  [[sym path opts :as binding] & body]
+  (when-not (#{2 3} (count binding))
+    (throw (IllegalArgumentException.
+            "with-conn requires [sym path] or [sym path opts]")))
   `(let [~sym (open ~path ~opts)]
      (try ~@body
           (finally (close! ~sym)))))
