@@ -15,7 +15,8 @@
   query returns a vector of row maps with keyword column names. Result values
   use longs, doubles, strings, byte arrays, and nil for the corresponding
   SQLite storage classes."
-  (:require [babashka.ffi :as ffi :refer [defcfn]]))
+  (:require [babashka.ffi :as ffi :refer [defcfn]]
+            [clojure.string :as str]))
 
 (ffi/load-library {:mac "libsqlite3.dylib"
                    :linux "libsqlite3.so.0"
@@ -71,9 +72,9 @@
   "Returns the UTF-8 byte length of s if s contains a NUL character, or -1.
   sqlite reads text with length -1 up to its NUL terminator."
   [^String s]
-  (if (neg? (.indexOf s 0))
-    -1
-    (alength (.getBytes s java.nio.charset.StandardCharsets/UTF_8))))
+  (if (str/index-of s \u0000)
+    (alength (.getBytes s java.nio.charset.StandardCharsets/UTF_8))
+    -1))
 
 (defcfn version
   "Returns the SQLite library version."
