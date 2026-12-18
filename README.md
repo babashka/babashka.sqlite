@@ -1,5 +1,8 @@
 # babashka.sqlite
 
+[![Clojars Project](https://img.shields.io/clojars/v/org.babashka/sqlite.svg)](https://clojars.org/org.babashka/sqlite)
+[![bb compatible](https://raw.githubusercontent.com/babashka/babashka/master/logo/badge.svg)](https://book.babashka.org#badges)
+
 Use SQLite from babashka through
 [babashka.ffi](https://github.com/babashka/babashka/blob/master/doc/ffi.md).
 
