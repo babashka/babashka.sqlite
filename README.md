@@ -93,6 +93,11 @@ Each connection has a five-second busy timeout. A concurrent writer waits
 for the lock during this period instead of immediately returning
 `SQLITE_BUSY`.
 
+Use `?` parameters instead of building a new SQL string for each value. A
+connection from `open` or `with-conn` reuses the prepared statement of each
+SQL string. It keeps up to 128 statements and finalizes the least recently
+used one to make room. The cache cannot be turned off.
+
 Use `(sq/open path opts)` and `(sq/close! db)` when you cannot use `with-conn`.
 The option `{:read-only true}` opens an existing database without write
 access.

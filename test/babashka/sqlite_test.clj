@@ -198,3 +198,55 @@
         (is (= 1 (count @(:arenas db))))
         (is (= [{:v 2}] (sq/query db "select ok(1) v")))))
     (println "failed registration skipped: this sqlite refused none of the probes")))
+
+(deftest statement-cache-test
+  (sq/with-conn [db nil]
+    (sq/execute! db "create table c (k integer unique)")
+    (testing "a repeated query binds fresh parameters"
+      (sq/execute! db ["insert into c values (?)" 1])
+      (sq/execute! db ["insert into c values (?)" 2])
+      (is (= [{:k 1} {:k 2}] (sq/query db "select k from c order by k"))))
+    (testing "an insert of 3 succeeds after a unique violation on 1"
+      (is (thrown? Exception (sq/execute! db ["insert into c values (?)" 1])))
+      (is (= 1 (:rows-changed (sq/execute! db ["insert into c values (?)" 3])))))
+    (testing "select * returns :v after alter table add column v"
+      (sq/execute! db "alter table c add column v text")
+      (is (= {:k 1 :v nil} (first (sq/query db "select * from c order by k"))))
+      (is (= [:k :v] (keys (first (sq/query db "select * from c order by k"))))))
+    (testing "a function in SQL runs the same query on the same connection"
+      (sq/create-function! db "inner_count" 0
+                           (fn [] (:n (first (sq/query db "select count(*) n from c")))))
+      (is (= [{:n 3}] (sq/query db "select count(*) n from c")))
+      (is (= [{:v 3}] (sq/query db "select inner_count() v"))))
+    (testing "the cache keeps at most 128 statements"
+      (dotimes [i 200] (sq/query db (str "select " i)))
+      (is (= 128 (count @(:stmts db))))
+      (is (= [{:v 199}] (sq/query db "select 199 v"))))
+    (testing "200 one-off queries evict the least recently used statement"
+      (dotimes [i 200]
+        (sq/query db "select 'hot' v")
+        (sq/query db (str "select " i " one_off")))
+      (is (contains? @(:stmts db) "select 'hot' v"))
+      (is (not (contains? @(:stmts db) "select 0 one_off")))
+      (is (= 128 (count @(:stmts db)))))))
+
+(deftest statement-cache-lock-test
+  (fs/with-temp-dir [dir {}]
+    (let [path (str (fs/path dir "lock.db"))]
+      (sq/execute! path "create table l (v integer)")
+      (sq/with-conn [reader path]
+        (sq/with-conn [writer path]
+          (testing "a writer commits after a select on another connection"
+            (sq/query reader "select * from l")
+            (sq/execute! writer "insert into l values (1)")
+            (is (= [{:v 1}] (sq/query reader "select * from l")))))))))
+
+(deftest close-test
+  (testing "sqlite3_close returns 0 after close! with cached statements"
+    (let [rc (atom nil)
+          close @#'sq/c-close]
+      (with-redefs [sq/c-close (fn [db] (reset! rc (close db)))]
+        (let [db (sq/open nil)]
+          (sq/query db "select 1")
+          (sq/close! db)))
+      (is (= 0 @rc)))))
