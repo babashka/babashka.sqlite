@@ -221,7 +221,14 @@
     (testing "the cache keeps at most 128 statements"
       (dotimes [i 200] (sq/query db (str "select " i)))
       (is (= 128 (count @(:stmts db))))
-      (is (= [{:v 199}] (sq/query db "select 199 v"))))))
+      (is (= [{:v 199}] (sq/query db "select 199 v"))))
+    (testing "200 one-off queries evict the least recently used statement"
+      (dotimes [i 200]
+        (sq/query db "select 'hot' v")
+        (sq/query db (str "select " i " one_off")))
+      (is (contains? @(:stmts db) "select 'hot' v"))
+      (is (not (contains? @(:stmts db) "select 0 one_off")))
+      (is (= 128 (count @(:stmts db)))))))
 
 (deftest statement-cache-lock-test
   (fs/with-temp-dir [dir {}]

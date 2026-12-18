@@ -250,7 +250,7 @@
   Returns nil."
   [{:keys [db arenas stmts]}]
   (when stmts
-    (run! c-finalize (vals @stmts))
+    (run! (comp c-finalize first) (vals @stmts))
     (reset! stmts {}))
   (c-close db)
   (when arenas
@@ -323,19 +323,22 @@
 
 (defn- take-stmt [{:keys [db stmts]} sql]
   (or (when stmts
-        (get (first (swap-vals! stmts dissoc sql)) sql))
+        (first (get (first (swap-vals! stmts dissoc sql)) sql)))
       (prepare db sql)))
 
+;; stmts maps sql to [stmt last-used]. A connection runs on one thread.
 (defn- return-stmt [{:keys [stmts]} sql stmt]
   (c-reset stmt)
   (c-clear-bindings stmt)
-  (let [[old new] (when stmts
-                    (swap-vals! stmts #(if (or (contains? % sql)
-                                               (>= (count %) max-cached-stmts))
-                                         %
-                                         (assoc % sql stmt))))]
-    (when (identical? old new)
-      (c-finalize stmt))))
+  (let [m (some-> stmts deref)]
+    (if (or (nil? m) (contains? m sql))
+      (c-finalize stmt)
+      (let [lru (when (>= (count m) max-cached-stmts)
+                  (key (apply min-key (comp second val) m)))]
+        (when lru
+          (c-finalize (first (m lru))))
+        (reset! stmts (-> (if lru (dissoc m lru) m)
+                          (assoc sql [stmt (System/nanoTime)])))))))
 
 (defn- run* [conn q collect-rows?]
   (let [[sql & params] (if (string? q) [q] q)
