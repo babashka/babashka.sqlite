@@ -6,7 +6,8 @@
          :git/sha "5d39a9157ce1f6294d2ff7af84147cb7e568fce1"}}
  :aliases
  {:test {:extra-paths ["test"]
-         :extra-deps {io.github.cognitect-labs/test-runner
+         :extra-deps {babashka/fs {:mvn/version "0.5.35"}
+                      io.github.cognitect-labs/test-runner
                       {:git/tag "v0.5.1"
                        :git/sha "dfb30dd6605cb6c0efc275e1df1736f6e90d4d73"}}
          :jvm-opts ["--enable-native-access=ALL-UNNAMED"]

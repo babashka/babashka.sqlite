@@ -188,6 +188,19 @@ separate state for each group.
 Call `(sq/interrupt! db)` from another thread to interrupt a query. The
 interrupted query throws an exception.
 
+## Errors
+
+Read the extended result code of a failed SQLite call from `:code` in the
+`ex-data` of the exception, and its name from `:code-name`:
+
+```clojure
+(try
+  (sq/execute! db "insert into u values (1)")
+  (catch clojure.lang.ExceptionInfo e
+    (select-keys (ex-data e) [:code :code-name])))
+;;=> {:code 2067, :code-name "SQLITE_CONSTRAINT_UNIQUE"}
+```
+
 ## FAQ
 
 ### Should I use this library or the pod?

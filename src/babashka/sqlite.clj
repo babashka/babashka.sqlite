@@ -26,6 +26,7 @@
 (defcfn ^:private c-initialize "sqlite3_initialize" [] :int)
 (defcfn ^:private c-close "sqlite3_close" [:pointer] :int)
 (defcfn ^:private c-errmsg "sqlite3_errmsg" [:pointer] :string)
+(defcfn ^:private c-extended-errcode "sqlite3_extended_errcode" [:pointer] :int)
 (defcfn ^:private c-busy-timeout "sqlite3_busy_timeout" [:pointer :int] :int)
 (defcfn ^:private c-prepare "sqlite3_prepare_v2" [:pointer :string :int :pointer :pointer] :int)
 (defcfn ^:private c-finalize "sqlite3_finalize" [:pointer] :int)
@@ -68,6 +69,128 @@
 ;; as a raw one
 (def ^:private sqlite-transient (ffi/segment -1))
 
+(def ^:private result-codes
+  {0 "SQLITE_OK"
+   1 "SQLITE_ERROR"
+   2 "SQLITE_INTERNAL"
+   3 "SQLITE_PERM"
+   4 "SQLITE_ABORT"
+   5 "SQLITE_BUSY"
+   6 "SQLITE_LOCKED"
+   7 "SQLITE_NOMEM"
+   8 "SQLITE_READONLY"
+   9 "SQLITE_INTERRUPT"
+   10 "SQLITE_IOERR"
+   11 "SQLITE_CORRUPT"
+   12 "SQLITE_NOTFOUND"
+   13 "SQLITE_FULL"
+   14 "SQLITE_CANTOPEN"
+   15 "SQLITE_PROTOCOL"
+   16 "SQLITE_EMPTY"
+   17 "SQLITE_SCHEMA"
+   18 "SQLITE_TOOBIG"
+   19 "SQLITE_CONSTRAINT"
+   20 "SQLITE_MISMATCH"
+   21 "SQLITE_MISUSE"
+   22 "SQLITE_NOLFS"
+   23 "SQLITE_AUTH"
+   24 "SQLITE_FORMAT"
+   25 "SQLITE_RANGE"
+   26 "SQLITE_NOTADB"
+   27 "SQLITE_NOTICE"
+   28 "SQLITE_WARNING"
+   100 "SQLITE_ROW"
+   101 "SQLITE_DONE"
+   256 "SQLITE_OK_LOAD_PERMANENTLY"
+   257 "SQLITE_ERROR_MISSING_COLLSEQ"
+   261 "SQLITE_BUSY_RECOVERY"
+   262 "SQLITE_LOCKED_SHAREDCACHE"
+   264 "SQLITE_READONLY_RECOVERY"
+   266 "SQLITE_IOERR_READ"
+   267 "SQLITE_CORRUPT_VTAB"
+   270 "SQLITE_CANTOPEN_NOTEMPDIR"
+   275 "SQLITE_CONSTRAINT_CHECK"
+   279 "SQLITE_AUTH_USER"
+   283 "SQLITE_NOTICE_RECOVER_WAL"
+   284 "SQLITE_WARNING_AUTOINDEX"
+   512 "SQLITE_OK_SYMLINK"
+   513 "SQLITE_ERROR_RETRY"
+   516 "SQLITE_ABORT_ROLLBACK"
+   517 "SQLITE_BUSY_SNAPSHOT"
+   518 "SQLITE_LOCKED_VTAB"
+   520 "SQLITE_READONLY_CANTLOCK"
+   522 "SQLITE_IOERR_SHORT_READ"
+   523 "SQLITE_CORRUPT_SEQUENCE"
+   526 "SQLITE_CANTOPEN_ISDIR"
+   531 "SQLITE_CONSTRAINT_COMMITHOOK"
+   539 "SQLITE_NOTICE_RECOVER_ROLLBACK"
+   769 "SQLITE_ERROR_SNAPSHOT"
+   773 "SQLITE_BUSY_TIMEOUT"
+   776 "SQLITE_READONLY_ROLLBACK"
+   778 "SQLITE_IOERR_WRITE"
+   779 "SQLITE_CORRUPT_INDEX"
+   782 "SQLITE_CANTOPEN_FULLPATH"
+   787 "SQLITE_CONSTRAINT_FOREIGNKEY"
+   795 "SQLITE_NOTICE_RBU"
+   1025 "SQLITE_ERROR_RESERVESIZE"
+   1032 "SQLITE_READONLY_DBMOVED"
+   1034 "SQLITE_IOERR_FSYNC"
+   1038 "SQLITE_CANTOPEN_CONVPATH"
+   1043 "SQLITE_CONSTRAINT_FUNCTION"
+   1281 "SQLITE_ERROR_KEY"
+   1288 "SQLITE_READONLY_CANTINIT"
+   1290 "SQLITE_IOERR_DIR_FSYNC"
+   1294 "SQLITE_CANTOPEN_DIRTYWAL"
+   1299 "SQLITE_CONSTRAINT_NOTNULL"
+   1537 "SQLITE_ERROR_UNABLE"
+   1544 "SQLITE_READONLY_DIRECTORY"
+   1546 "SQLITE_IOERR_TRUNCATE"
+   1550 "SQLITE_CANTOPEN_SYMLINK"
+   1555 "SQLITE_CONSTRAINT_PRIMARYKEY"
+   1802 "SQLITE_IOERR_FSTAT"
+   1811 "SQLITE_CONSTRAINT_TRIGGER"
+   2058 "SQLITE_IOERR_UNLOCK"
+   2067 "SQLITE_CONSTRAINT_UNIQUE"
+   2314 "SQLITE_IOERR_RDLOCK"
+   2323 "SQLITE_CONSTRAINT_VTAB"
+   2570 "SQLITE_IOERR_DELETE"
+   2579 "SQLITE_CONSTRAINT_ROWID"
+   2826 "SQLITE_IOERR_BLOCKED"
+   2835 "SQLITE_CONSTRAINT_PINNED"
+   3082 "SQLITE_IOERR_NOMEM"
+   3091 "SQLITE_CONSTRAINT_DATATYPE"
+   3338 "SQLITE_IOERR_ACCESS"
+   3594 "SQLITE_IOERR_CHECKRESERVEDLOCK"
+   3850 "SQLITE_IOERR_LOCK"
+   4106 "SQLITE_IOERR_CLOSE"
+   4362 "SQLITE_IOERR_DIR_CLOSE"
+   4618 "SQLITE_IOERR_SHMOPEN"
+   4874 "SQLITE_IOERR_SHMSIZE"
+   5130 "SQLITE_IOERR_SHMLOCK"
+   5386 "SQLITE_IOERR_SHMMAP"
+   5642 "SQLITE_IOERR_SEEK"
+   5898 "SQLITE_IOERR_DELETE_NOENT"
+   6154 "SQLITE_IOERR_MMAP"
+   6410 "SQLITE_IOERR_GETTEMPPATH"
+   6666 "SQLITE_IOERR_CONVPATH"
+   6922 "SQLITE_IOERR_VNODE"
+   7178 "SQLITE_IOERR_AUTH"
+   7434 "SQLITE_IOERR_BEGIN_ATOMIC"
+   7690 "SQLITE_IOERR_COMMIT_ATOMIC"
+   7946 "SQLITE_IOERR_ROLLBACK_ATOMIC"
+   8202 "SQLITE_IOERR_DATA"
+   8458 "SQLITE_IOERR_CORRUPTFS"
+   8714 "SQLITE_IOERR_IN_PAGE"
+   8970 "SQLITE_IOERR_BADKEY"
+   9226 "SQLITE_IOERR_CODEC"})
+
+(defn- sqlite-error [db data]
+  (let [code (c-extended-errcode db)]
+    (ex-info (str "sqlite3: " (c-errmsg db))
+             (assoc data :code code
+                    :code-name (or (result-codes code)
+                                   (result-codes (bit-and code 0xff)))))))
+
 (defn- text-len
   "Returns the UTF-8 byte length of s if s contains a NUL character, or -1.
   sqlite reads text with length -1 up to its NUL terminator."
@@ -109,9 +232,9 @@
            rc (c-open-v2 (or path ":memory:") pdb flags ffi/null)
            db (ffi/read pdb :pointer)]
        (when-not (zero? rc)
-         (let [msg (c-errmsg db)]
+         (let [e (sqlite-error db {:path path})]
            (c-close db)
-           (throw (ex-info (str "sqlite3: " msg) {:path path}))))
+           (throw e)))
        (c-busy-timeout db 5000)
        ;; one shared arena per registered function: sqlite calls a callback
        ;; on whichever thread runs the statement, so it cannot be confined,
@@ -178,7 +301,7 @@
                :else (throw (ex-info (str "sqlite3: cannot bind " (type v))
                                      {:value v})))]
       (when-not (zero? rc)
-        (throw (ex-info (str "sqlite3: " (c-errmsg db)) {:sql sql :param v}))))))
+        (throw (sqlite-error db {:sql sql :param v}))))))
 
 (def ^:private SQLITE-ROW 100)
 (def ^:private SQLITE-DONE 101)
@@ -190,7 +313,7 @@
           pstmt (ffi/alloc arena :pointer)]
       (try
         (when-not (zero? (c-prepare db sql -1 pstmt ffi/null))
-          (throw (ex-info (str "sqlite3: " (c-errmsg db)) {:sql sql})))
+          (throw (sqlite-error db {:sql sql})))
         (let [stmt (ffi/read pstmt :pointer)]
           (bind-params! db stmt sql params)
           (if collect-rows?
@@ -203,10 +326,10 @@
                     (recur (conj! rows (into {} (map (fn [[k i]] [k (column-value stmt i)]))
                                              @cols)))
                     (= SQLITE-DONE rc) (persistent! rows)
-                    :else (throw (ex-info (str "sqlite3: " (c-errmsg db)) {:sql sql}))))))
+                    :else (throw (sqlite-error db {:sql sql}))))))
             (let [rc (c-step stmt)]
               (when-not (or (= SQLITE-DONE rc) (= SQLITE-ROW rc))
-                (throw (ex-info (str "sqlite3: " (c-errmsg db)) {:sql sql})))
+                (throw (sqlite-error db {:sql sql})))
               {:rows-changed (c-changes db)
                :last-insert-rowid (c-last-insert-rowid db)})))
         (finally
@@ -255,7 +378,7 @@
     (when-not (zero? rc)
       ;; sqlite did not take the callbacks, so nothing can call them
       (.close ^java.lang.AutoCloseable arena)
-      (throw (ex-info (str "sqlite3: " (c-errmsg db)) {:function name})))
+      (throw (sqlite-error db {:function name})))
     (swap! arenas conj arena)
     conn))
 

@@ -1,5 +1,6 @@
 (ns babashka.sqlite-test
-  (:require [babashka.sqlite :as sq]
+  (:require [babashka.fs :as fs]
+            [babashka.sqlite :as sq]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -113,15 +114,42 @@
 (deftest interrupt-test
   (sq/with-conn [db nil]
     (testing "interrupt! from another thread aborts a running query"
-      (let [fut (future
-                  (try (sq/query db "with recursive c(x) as
-                                     (select 1 union all select x+1 from c limit 100000000)
-                                     select count(*) n from c")
+      (let [sql "with recursive c(x) as
+                 (select 1 union all select x+1 from c limit 100000000)
+                 select count(*) n from c"
+            fut (future
+                  (try (sq/query db sql)
                        :finished
-                       (catch Exception _ :interrupted)))]
+                       (catch Exception e (ex-data e))))]
         (Thread/sleep 100)
         (sq/interrupt! db)
-        (is (= :interrupted (deref fut 10000 :timeout)))))))
+        (is (= {:sql sql :code 9 :code-name "SQLITE_INTERRUPT"}
+               (deref fut 10000 :timeout)))))))
+
+(deftest error-code-test
+  (let [code (fn [f]
+               (try (f) nil
+                    (catch clojure.lang.ExceptionInfo e
+                      (select-keys (ex-data e) [:code :code-name]))))]
+    (sq/with-conn [db nil]
+      (testing "a syntax error has code 1 SQLITE_ERROR"
+        (is (= {:code 1 :code-name "SQLITE_ERROR"}
+               (code #(sq/query db "select nope from nothing")))))
+      (testing "a unique violation has extended code 2067 SQLITE_CONSTRAINT_UNIQUE"
+        (sq/execute! db "create table u (k integer unique)")
+        (sq/execute! db "insert into u values (1)")
+        (is (= {:code 2067 :code-name "SQLITE_CONSTRAINT_UNIQUE"}
+               (code #(sq/execute! db "insert into u values (1)"))))))
+    (testing "opening a missing file read-only has code 14 SQLITE_CANTOPEN"
+      (is (= {:code 14 :code-name "SQLITE_CANTOPEN"}
+             (fs/with-temp-dir [dir {}]
+               (code #(sq/open (str (fs/path dir "missing.db"))
+                               {:read-only true}))))))
+    (sq/with-conn [db nil]
+      (testing "a STRICT type violation has extended code 3091 SQLITE_CONSTRAINT_DATATYPE"
+        (sq/execute! db "create table s (k integer) strict")
+        (is (= {:code 3091 :code-name "SQLITE_CONSTRAINT_DATATYPE"}
+               (code #(sq/execute! db ["insert into s values (?)" "x"]))))))))
 
 (deftest open-v2-test
   (testing "read-only refuses writes but reads"
