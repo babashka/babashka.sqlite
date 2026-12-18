@@ -30,6 +30,8 @@
 (defcfn ^:private c-busy-timeout "sqlite3_busy_timeout" [:pointer :int] :int)
 (defcfn ^:private c-prepare "sqlite3_prepare_v2" [:pointer :string :int :pointer :pointer] :int)
 (defcfn ^:private c-finalize "sqlite3_finalize" [:pointer] :int)
+(defcfn ^:private c-reset "sqlite3_reset" [:pointer] :int)
+(defcfn ^:private c-clear-bindings "sqlite3_clear_bindings" [:pointer] :int)
 (defcfn ^:private c-step "sqlite3_step" [:pointer] :int)
 (defcfn ^:private c-changes "sqlite3_changes" [:pointer] :int)
 (defcfn ^:private c-last-insert-rowid "sqlite3_last_insert_rowid" [:pointer] :int64)
@@ -216,7 +218,8 @@
   this connection. A file path opens or creates a database.
 
   Use the connection from one thread at a time. The connection has a five-second
-  busy timeout. The :read-only option opens an existing database without write
+  busy timeout. It reuses the prepared statements of up to 128 SQL strings.
+  The :read-only option opens an existing database without write
   access. The :flags option sets raw SQLITE_OPEN_* flags instead. Returns a
   connection for use with query, execute!, create-function!, create-aggregate!,
   and close!."
@@ -240,12 +243,15 @@
        ;; on whichever thread runs the statement, so it cannot be confined,
        ;; and a registration that fails closes its own arena instead of
        ;; leaving the stubs behind. close! closes whatever is left.
-       {:db db :arenas (atom [])}))))
+       {:db db :arenas (atom []) :stmts (atom {})}))))
 
 (defn close!
   "Closes a connection from open and releases its registered functions.
   Returns nil."
-  [{:keys [db arenas]}]
+  [{:keys [db arenas stmts]}]
+  (when stmts
+    (run! c-finalize (vals @stmts))
+    (reset! stmts {}))
   (c-close db)
   (when arenas
     ;; releases every callback that create-function! and create-aggregate!
@@ -306,35 +312,55 @@
 (def ^:private SQLITE-ROW 100)
 (def ^:private SQLITE-DONE 101)
 
-(defn- run* [conn q collect-rows?]
+(def ^:private max-cached-stmts 128)
+
+(defn- prepare [db sql]
   (with-open [arena (ffi/confined-arena)]
-    (let [[sql & params] (if (string? q) [q] q)
-          db (:db conn)
-          pstmt (ffi/alloc arena :pointer)]
-      (try
-        (when-not (zero? (c-prepare db sql -1 pstmt ffi/null))
-          (throw (sqlite-error db {:sql sql})))
-        (let [stmt (ffi/read pstmt :pointer)]
-          (bind-params! db stmt sql params)
-          (if collect-rows?
-            (let [cols (delay (mapv (fn [i] [(keyword (c-column-name stmt i)) i])
-                                    (range (c-column-count stmt))))]
-              (loop [rows (transient [])]
-                (let [rc (c-step stmt)]
-                  (cond
-                    (= SQLITE-ROW rc)
-                    (recur (conj! rows (into {} (map (fn [[k i]] [k (column-value stmt i)]))
-                                             @cols)))
-                    (= SQLITE-DONE rc) (persistent! rows)
-                    :else (throw (sqlite-error db {:sql sql}))))))
+    (let [pstmt (ffi/alloc arena :pointer)]
+      (when-not (zero? (c-prepare db sql -1 pstmt ffi/null))
+        (throw (sqlite-error db {:sql sql})))
+      (ffi/read pstmt :pointer))))
+
+(defn- take-stmt [{:keys [db stmts]} sql]
+  (or (when stmts
+        (get (first (swap-vals! stmts dissoc sql)) sql))
+      (prepare db sql)))
+
+(defn- return-stmt [{:keys [stmts]} sql stmt]
+  (c-reset stmt)
+  (c-clear-bindings stmt)
+  (let [[old new] (when stmts
+                    (swap-vals! stmts #(if (or (contains? % sql)
+                                               (>= (count %) max-cached-stmts))
+                                         %
+                                         (assoc % sql stmt))))]
+    (when (identical? old new)
+      (c-finalize stmt))))
+
+(defn- run* [conn q collect-rows?]
+  (let [[sql & params] (if (string? q) [q] q)
+        db (:db conn)
+        stmt (take-stmt conn sql)]
+    (try
+      (bind-params! db stmt sql params)
+      (if collect-rows?
+        (let [cols (delay (mapv (fn [i] [(keyword (c-column-name stmt i)) i])
+                                (range (c-column-count stmt))))]
+          (loop [rows (transient [])]
             (let [rc (c-step stmt)]
-              (when-not (or (= SQLITE-DONE rc) (= SQLITE-ROW rc))
-                (throw (sqlite-error db {:sql sql})))
-              {:rows-changed (c-changes db)
-               :last-insert-rowid (c-last-insert-rowid db)})))
-        (finally
-          ;; finalizing a NULL statement (failed prepare) is a no-op
-          (c-finalize (ffi/read pstmt :pointer)))))))
+              (cond
+                (= SQLITE-ROW rc)
+                (recur (conj! rows (into {} (map (fn [[k i]] [k (column-value stmt i)]))
+                                         @cols)))
+                (= SQLITE-DONE rc) (persistent! rows)
+                :else (throw (sqlite-error db {:sql sql}))))))
+        (let [rc (c-step stmt)]
+          (when-not (or (= SQLITE-DONE rc) (= SQLITE-ROW rc))
+            (throw (sqlite-error db {:sql sql})))
+          {:rows-changed (c-changes db)
+           :last-insert-rowid (c-last-insert-rowid db)}))
+      (finally
+        (return-stmt conn sql stmt)))))
 
 (def ^:private SQLITE-UTF8 1)
 (def ^:private SQLITE-DETERMINISTIC 0x800)
