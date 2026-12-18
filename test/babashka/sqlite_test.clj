@@ -142,8 +142,9 @@
                (code #(sq/execute! db "insert into u values (1)"))))))
     (testing "opening a missing file read-only has code 14 SQLITE_CANTOPEN"
       (is (= {:code 14 :code-name "SQLITE_CANTOPEN"}
-             (code #(sq/open (str (fs/path (fs/create-temp-dir) "missing.db"))
-                             {:read-only true})))))
+             (fs/with-temp-dir [dir {}]
+               (code #(sq/open (str (fs/path dir "missing.db"))
+                               {:read-only true}))))))
     (sq/with-conn [db nil]
       (testing "a STRICT type violation has extended code 3091 SQLITE_CONSTRAINT_DATATYPE"
         (sq/execute! db "create table s (k integer) strict")
