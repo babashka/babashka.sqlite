@@ -1,1 +1,1 @@
-{:config-paths ["../resources/clj-kondo.exports/io.github.babashka/babashka.sqlite"]}
+{:config-paths ["../resources/clj-kondo.exports/org.babashka/sqlite"]}
