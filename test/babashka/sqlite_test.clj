@@ -118,10 +118,31 @@
                                      (select 1 union all select x+1 from c limit 100000000)
                                      select count(*) n from c")
                        :finished
-                       (catch Exception _ :interrupted)))]
+                       (catch Exception e (ex-data e))))]
         (Thread/sleep 100)
         (sq/interrupt! db)
-        (is (= :interrupted (deref fut 10000 :timeout)))))))
+        (is (= {:code 9 :code-name "SQLITE_INTERRUPT"}
+               (select-keys (deref fut 10000 :timeout) [:code :code-name])))))))
+
+(deftest error-code-test
+  (let [code (fn [f]
+               (try (f) nil
+                    (catch clojure.lang.ExceptionInfo e
+                      (select-keys (ex-data e) [:code :code-name]))))]
+    (sq/with-conn [db nil]
+      (testing "a syntax error has code 1 SQLITE_ERROR"
+        (is (= {:code 1 :code-name "SQLITE_ERROR"}
+               (code #(sq/query db "select nope from nothing")))))
+      (testing "a unique violation has extended code 2067 SQLITE_CONSTRAINT_UNIQUE"
+        (sq/execute! db "create table u (k integer unique)")
+        (sq/execute! db "insert into u values (1)")
+        (is (= {:code 2067 :code-name "SQLITE_CONSTRAINT_UNIQUE"}
+               (code #(sq/execute! db "insert into u values (1)"))))))
+    (testing "opening a missing file read-only has code 14 SQLITE_CANTOPEN"
+      (is (= {:code 14 :code-name "SQLITE_CANTOPEN"}
+             (code #(sq/open (str (System/getProperty "java.io.tmpdir")
+                                  "/babashka-sqlite-missing.db")
+                             {:read-only true})))))))
 
 (deftest open-v2-test
   (testing "read-only refuses writes but reads"
