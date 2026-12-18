@@ -2,7 +2,7 @@
   "Use SQLite from babashka through babashka.ffi. Pass SQL as a string or
   as a [sql & params] vector:
 
-      (require '[babashka.sqlite3 :as sq])
+      (require '[babashka.sqlite :as sq])
       (sq/query \"app.db\" [\"select * from users where name = ?\" \"rich\"])
 
   A string file path opens and closes a connection for each call. nil uses an
@@ -219,15 +219,20 @@
 (def ^:private SQLITE-OPEN-CREATE 0x4)
 
 (defn open
-  "Opens a SQLite connection. A nil path creates an in-memory database for
-  this connection. A file path opens or creates a database.
+  "Opens a connection to the database file at path, or to a new in-memory
+  database if path is nil.
+  Creates the file if it does not exist.
+  Returns a connection for query, execute!, create-function!,
+  create-aggregate!, interrupt! and close!.
 
-  Use the connection from one thread at a time. The connection has a five-second
-  busy timeout. It reuses the prepared statements of up to 128 SQL strings.
-  The :read-only option opens an existing database without write
-  access. The :flags option sets raw SQLITE_OPEN_* flags instead. Returns a
-  connection for use with query, execute!, create-function!, create-aggregate!,
-  and close!."
+  Use the connection from one thread at a time.
+  The connection waits up to five seconds for a lock.
+  It reuses the prepared statements of up to 128 SQL strings.
+
+  opts is a map of options, or nil if absent.
+  :read-only opens an existing database without write access.
+  :flags sets raw SQLITE_OPEN_* flags instead of :read-only."
+  {:arglists '([path] [path opts])}
   ([path] (open path nil))
   ([path {:keys [read-only flags]}]
    @initialized
@@ -251,8 +256,9 @@
        {:db db :arenas (atom []) :stmts (atom {})}))))
 
 (defn close!
-  "Closes a connection from open and releases its registered functions.
+  "Closes conn and releases its prepared statements and registered functions.
   Returns nil."
+  {:arglists '([conn])}
   [{:keys [db arenas stmts]}]
   (when stmts
     (run! (comp c-finalize first) (vals @stmts))
@@ -266,13 +272,14 @@
   nil)
 
 (defmacro with-conn
-  "Opens a database for the enclosed code. Closes the connection after the
-  code finishes. Returns the result of the enclosed code. Use nil for an
-  in-memory database. An optional third binding element passes options to
-  open.
+  "Opens a connection to path for body and closes it after body finishes.
+  Returns the result of body.
+  path is a database file path, or nil for an in-memory database.
+  opts is passed to open.
 
       (with-conn [db \"app.db\" {:read-only true}]
         (query db \"select * from users\"))"
+  {:arglists '([[sym path] & body] [[sym path opts] & body])}
   [[sym path opts :as binding] & body]
   (when-not (#{2 3} (count binding))
     (throw (IllegalArgumentException.
@@ -430,9 +437,12 @@
   Pass nargs before f to require a fixed argument count. If you omit nargs,
   the function accepts any number of arguments.
 
-  The :deterministic option declares that f always returns the same result for
-  the same arguments. SQLite can then cache or optimize calls. The registration
-  lasts until close! closes conn."
+  opts is a map of options, or nil if absent.
+  :deterministic declares that f always returns the same result for the same
+  arguments. SQLite can then cache or optimize calls.
+
+  The registration lasts until close! closes conn."
+  {:arglists '([conn name f] [conn name f opts] [conn name nargs f] [conn name nargs f opts])}
   ([conn name f] (create-function! conn name -1 f nil))
   ([conn name nargs-or-f f-or-opts]
    (if (fn? nargs-or-f)
@@ -456,7 +466,7 @@
   "Registers a reduce-style aggregate on conn. SQL calls the aggregate by name.
   Returns conn.
 
-      (create-aggregate! db \"product\"
+      (create-aggregate! conn \"product\"
         {:init 1
          :step (fn [acc v] (* acc v))})
 
@@ -471,6 +481,7 @@
 
   The aggregate keeps separate state for each group. An exception from :step
   or :finish becomes a SQL error."
+  {:arglists '([conn name spec] [conn name nargs spec])}
   ([conn name spec] (create-aggregate! conn name -1 spec))
   ([conn name nargs {:keys [init step finish deterministic]}]
    (let [arena (ffi/shared-arena)
@@ -527,7 +538,11 @@
   db can be a connection from open, a database file path, or nil. q can be a
   SQL string or a vector. The vector starts with SQL. Each ? in SQL uses the
   next value in the vector. A file path or nil opens and closes a connection
-  for this call."
+  for this call.
+
+  Throws an ex-info if SQLite reports an error.
+  Its data holds the extended result code in :code and its name in
+  :code-name."
   [db q]
   (call-with-conn db (fn [db] (run* db q true))))
 
@@ -536,18 +551,21 @@
 
   :rows-changed is the number of rows that the statement changed.
   :last-insert-rowid is the row ID from the most recent insert on the
-  connection. db and q accept the same values as query."
+  connection. db and q accept the same values as query.
+  Throws the same ex-info as query."
   [db q]
   (call-with-conn db (fn [db] (run* db q false))))
 
 (defmacro with-transaction
-  "Evaluates body in an immediate transaction on db. Commits when body returns
-  and returns its result. Rolls back when body throws.
+  "Evaluates body in an immediate transaction on conn.
+  Commits if body returns, and returns its result.
+  Rolls back if body throws.
 
   An immediate transaction takes the write lock before body starts. The
-  transaction owns db until body finishes. All statements in body must use db."
-  [db & body]
-  `(let [db# ~db]
+  transaction owns conn until body finishes. All statements in body must use
+  conn."
+  [conn & body]
+  `(let [db# ~conn]
      (execute! db# "begin immediate")
      (try
        (let [res# (do ~@body)]
@@ -557,9 +575,11 @@
          (execute! db# "rollback")
          (throw e#)))))
 
-(defcfn interrupt!
-  "Interrupts the running query on db. Call this function from another thread.
-  The interrupted query throws an exception. Returns nil."
+(defcfn ^{:arglists (quote ([conn]))} interrupt!
+  "Interrupts the running query on conn. Call this function from another
+  thread.
+  The interrupted query throws an ex-info with :code 9.
+  Returns nil."
   "sqlite3_interrupt" [:pointer] :void
   interrupt-native
   [{:keys [db]}]

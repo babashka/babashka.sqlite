@@ -17,6 +17,8 @@ BABASHKA_SQLITE_NATIVE_LIB=/opt/homebrew/opt/sqlite/lib/libsqlite3.dylib bb scri
 bb -Dbabashka.sqlite.native-lib=/opt/homebrew/opt/sqlite/lib/libsqlite3.dylib script.clj
 ```
 
+[API.md](API.md) lists every public var with its arities and docstring.
+
 ## Query
 
 ```clojure
