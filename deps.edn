@@ -1,4 +1,4 @@
-{:paths ["src"]
+{:paths ["src" "resources"]
  ;; On babashka the library is built in; on the JVM it comes from the
  ;; babashka/ffi repository.
  :deps {io.github.babashka/ffi

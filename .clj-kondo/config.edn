@@ -1,2 +1,1 @@
-{:lint-as {babashka.sqlite/with-transaction clojure.core/locking}
- :hooks {:macroexpand {babashka.sqlite/with-conn hooks.babashka.sqlite/with-conn}}}
+{:config-paths ["../resources/clj-kondo.exports/io.github.babashka/babashka.sqlite"]}
