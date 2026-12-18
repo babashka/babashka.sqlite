@@ -263,12 +263,16 @@
 (defmacro with-conn
   "Opens a database for the enclosed code. Closes the connection after the
   code finishes. Returns the result of the enclosed code. Use nil for an
-  in-memory database.
+  in-memory database. An optional third binding element passes options to
+  open.
 
-      (with-conn [db \"app.db\"]
+      (with-conn [db \"app.db\" {:read-only true}]
         (query db \"select * from users\"))"
-  [[sym path] & body]
-  `(let [~sym (open ~path)]
+  [[sym path opts :as binding] & body]
+  (when-not (#{2 3} (count binding))
+    (throw (IllegalArgumentException.
+            "with-conn requires [sym path] or [sym path opts]")))
+  `(let [~sym (open ~path ~opts)]
      (try ~@body
           (finally (close! ~sym)))))
 

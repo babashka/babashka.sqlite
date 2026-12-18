@@ -1,4 +1,4 @@
-{:paths ["src"]
+{:paths ["src" "resources"]
  :tasks
  {test {:doc "Run the tests. Needs a bb with babashka.ffi and libsqlite3."
         :extra-paths ["test"]
