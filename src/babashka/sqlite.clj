@@ -18,10 +18,15 @@
   (:require [babashka.ffi :as ffi :refer [defcfn]]
             [clojure.string :as str]))
 
-(ffi/load-library {:mac "libsqlite3.dylib"
-                   :linux "libsqlite3.so.0"
-                   ;; winsqlite3.dll ships with Windows itself
-                   :windows ["sqlite3.dll" "winsqlite3.dll"]})
+(defn- native-lib []
+  (or (System/getProperty "babashka.sqlite.native-lib")
+      (System/getenv "BABASHKA_SQLITE_NATIVE_LIB")))
+
+(ffi/load-library (or (native-lib)
+                      {:mac "libsqlite3.dylib"
+                       :linux "libsqlite3.so.0"
+                       ;; winsqlite3.dll ships with Windows itself
+                       :windows ["sqlite3.dll" "winsqlite3.dll"]}))
 
 (defcfn ^:private c-initialize "sqlite3_initialize" [] :int)
 (defcfn ^:private c-close "sqlite3_close" [:pointer] :int)

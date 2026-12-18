@@ -258,3 +258,17 @@
           (sq/query db "select 1")
           (sq/close! db)))
       (is (= 0 @rc)))))
+
+(deftest native-lib-test
+  (let [native-lib @#'sq/native-lib
+        prop "babashka.sqlite.native-lib"
+        old (System/getProperty prop)]
+    (try
+      (testing "the babashka.sqlite.native-lib property sets the library path"
+        (System/setProperty prop "/some/libsqlite3.dylib")
+        (is (= "/some/libsqlite3.dylib" (native-lib))))
+      (testing "without the property, the library path comes from BABASHKA_SQLITE_NATIVE_LIB"
+        (System/clearProperty prop)
+        (is (= (System/getenv "BABASHKA_SQLITE_NATIVE_LIB") (native-lib))))
+      (finally
+        (if old (System/setProperty prop old) (System/clearProperty prop))))))

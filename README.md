@@ -10,6 +10,15 @@ macOS, Linux, and Windows include a SQLite shared library. This library uses
 that file, so SQLite does not need a separate installation. The SQLite version
 depends on the system.
 
+Set the `BABASHKA_SQLITE_NATIVE_LIB` environment variable or the
+`babashka.sqlite.native-lib` system property to the path of another SQLite
+library. The system property takes precedence:
+
+```bash
+BABASHKA_SQLITE_NATIVE_LIB=/opt/homebrew/opt/sqlite/lib/libsqlite3.dylib bb script.clj
+bb -Dbabashka.sqlite.native-lib=/opt/homebrew/opt/sqlite/lib/libsqlite3.dylib script.clj
+```
+
 ## Query
 
 ```clojure
